@@ -86,9 +86,16 @@
      },DURATION+3500);
    }catch(err){status.textContent=err.message||String(err);button.disabled=false;}
  });
- // Tell Streamlit the initial frame size.
- window.parent.postMessage({isStreamlitMessage:true,type:'streamlit:setFrameHeight',height:190},'*');
-})();
-</script>
-</body>
-</html>
+ // Tell Streamlit that the component frontend is ready.
+window.parent.postMessage({
+    isStreamlitMessage: true,
+    type: 'streamlit:componentReady',
+    apiVersion: 1
+}, '*');
+
+// Set the component's initial height.
+window.parent.postMessage({
+    isStreamlitMessage: true,
+    type: 'streamlit:setFrameHeight',
+    height: 190
+}, '*');
