@@ -1,0 +1,14 @@
+{
+  "metrics": {
+    "test_accuracy": 0.8897183576518494,
+    "test_precision_macro": 0.891555723538351,
+    "test_recall_macro": 0.8862660509979805,
+    "test_f1_macro": 0.8877233941509842,
+    "train_seconds": 1.6209664000198245,
+    "n_train": 7352,
+    "n_test": 2947,
+    "n_features": 132,
+    "window_samples": 128,
+    "sampling_rate_hz": 50
+  }
+}
