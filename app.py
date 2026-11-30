@@ -41,7 +41,7 @@ def ready():
         return False
     return True
 
-pages=st.tabs(['🏠 Overview','🔮 Predict Activity','📱 Live Sensor Mode','⚖️ Compare Models','📊 Evaluation','🗂️ Dataset Explorer','🧠 ML Explainer','📝 Quick Quiz'])
+pages=st.tabs(['🏠 Overview','🔮 Predict Activity','📱 Live Sensor Mode','⚖️ Compare Models','📊 Evaluation','🗂️ Dataset Explorer','🧠 ML Explainer'])
 with pages[0]:
     st.subheader('Project overview')
     st.write('HAR-Sage is a supervised multi-class classification project. It predicts one of six activities from 561 pre-computed features in the UCI Human Activity Recognition Using Smartphones dataset.')
@@ -241,14 +241,6 @@ with pages[6]:
     with st.expander('Why macro F1?'): st.write('Macro F1 calculates F1 separately for each activity and averages the six scores equally. It prevents frequent classes from completely dominating the overall score.')
     with st.expander('What is PCA?'): st.write('Principal Component Analysis transforms correlated features into fewer orthogonal components that retain as much variance as possible. It is an optional syllabus extension, not required for the primary Random Forest model.')
 
-with pages[7]:
-    st.subheader('Quick HAR quiz')
-    questions=[('How many activity classes are in UCI-HAR?',['4','5','6','10'],'6','The dataset defines six activity labels.'),('Which method keeps participants separated across validation folds?',['KFold','GroupKFold','ShuffleSplit','None'],'GroupKFold','GroupKFold uses participant IDs as groups.'),('What does macro F1 do?',['Weights by class frequency','Averages class-wise F1 equally','Measures training time','Counts features'],'Averages class-wise F1 equally','Each activity contributes equally to macro F1.'),('Which model is the primary classifier in HAR-Sage?',['Linear Regression','Random Forest','K-means','PCA'],'Random Forest','Random Forest is the selected supervised classifier.')]
-    for i,(q,opts,ans,why) in enumerate(questions):
-        choice=st.radio(q,opts,key=f'q{i}')
-        if st.button('Check answer',key=f'check{i}'):
-            if choice==ans: st.success('Correct! '+why)
-            else: st.error('Not quite. Correct answer: '+ans+'. '+why)
 
 st.divider()
 st.caption('HAR-Sage · Academic demonstration · Dataset Mode uses UCI-HAR features; Live Sensor Mode is an experimental phone-browser demonstration.')
