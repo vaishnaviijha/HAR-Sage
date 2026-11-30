@@ -15,6 +15,7 @@ MODEL_PATH=ROOT/'models'/'har_random_forest.joblib'
 EVAL_PATH=ROOT/'models'/'evaluation.json'
 COMPARE_PATH=ROOT/'models'/'model_comparison.csv'
 LIVE_MODEL_PATH=ROOT/'models'/'har_live_model.joblib'
+MOTIONSENSE_MODEL_PATH=ROOT/'models'/'har_motionsense_model.joblib'
 TEST_X=ROOT/'data'/'test_features.csv'
 TEST_Y=ROOT/'data'/'test_labels.csv'
 ACTIVITIES=['WALKING','WALKING_UPSTAIRS','WALKING_DOWNSTAIRS','SITTING','STANDING','LAYING']
@@ -102,39 +103,94 @@ with pages[1]:
 with pages[2]:
     st.subheader('Live phone-sensor recognition')
     st.write('Capture one short motion window using your phone’s built-in accelerometer and gyroscope. No Arduino, ESP32 or external wearable is required.')
-    st.warning('Experimental mode: phone model, sensor axes, orientation, placement and browser sampling can differ from the original UCI-HAR collection setup. Treat predictions as a demonstration, not a medical or safety system.')
-    if not LIVE_MODEL_PATH.exists():
-        st.error('The separate live-sensor model has not been trained yet.')
-        st.code(r'.\train.bat', language='powershell')
-        st.caption('Run the updated training script once. It will keep your existing 561-feature model and additionally train a separate raw-window model for Live Mode.')
+
+    live_choice = st.radio(
+        'Choose the live recognition model',
+        ['UCI-HAR · 6 activities', 'MotionSense · 5 activities'],
+        horizontal=True
+    )
+
+    use_motionsense = live_choice.startswith('MotionSense')
+    selected_path = MOTIONSENSE_MODEL_PATH if use_motionsense else LIVE_MODEL_PATH
+
+    if use_motionsense:
+        st.warning(
+            'MotionSense supports five activities: walking, walking upstairs, '
+            'walking downstairs, sitting and standing. It does not contain a '
+            'LAYING class. Its recordings used an iPhone carried in a front '
+            'pocket, so hand-held phone predictions may still be inaccurate.'
+        )
     else:
-        live_bundle=joblib.load(LIVE_MODEL_PATH)
+        st.warning(
+            'Experimental mode: UCI-HAR was recorded using a phone worn at the '
+            'waist. Phone model, sensor axes, orientation, placement and browser '
+            'sampling can differ. Treat predictions as a demonstration, not a '
+            'medical or safety system.'
+        )
+
+    if not selected_path.exists():
+        st.error('The selected live-sensor model has not been trained or copied into the models folder.')
+        if use_motionsense:
+            st.code('python train_motionsense.py', language='powershell')
+            st.caption('Run the MotionSense training script from the project folder. It creates models/har_motionsense_model.joblib.')
+        else:
+            st.code(r'.\\train.bat', language='powershell')
+            st.caption('Run the existing training script to create the UCI-HAR raw-window model.')
+    else:
+        live_bundle = joblib.load(selected_path)
         st.markdown('**Before capture:** use Chrome on Android or Safari on iPhone, allow motion access, and keep the phone in a consistent position for the full capture.')
-        sensor_data=LIVE_COMPONENT(key='har_live_sensor_capture')
-        if isinstance(sensor_data,dict) and sensor_data.get('status')=='complete':
+
+        sensor_data = LIVE_COMPONENT(key='har_live_sensor_capture')
+        if isinstance(sensor_data, dict) and sensor_data.get('status') == 'complete':
             try:
-                live_row=extract_window_features(sensor_data['channels'])
-                live_model=live_bundle['model']
-                live_pred=int(live_model.predict(live_row)[0])
-                live_label=live_bundle['activity_names'][live_pred]
-                st.success('Predicted activity: '+live_label.replace('_',' ').title())
-                st.caption(f"Captured {sensor_data.get('sample_count','?')} browser motion events and resampled them to 128 points at 50 Hz.")
-                if hasattr(live_model,'predict_proba'):
-                    probabilities=live_model.predict_proba(live_row)[0]
-                    probability_cols=st.columns(3)
-                    for j,(class_id,probability) in enumerate(zip(live_model.classes_,probabilities)):
-                        probability_cols[j%3].metric(live_bundle['activity_names'][int(class_id)].replace('_',' ').title(),f'{probability:.1%}')
-                st.caption('Probabilities are model scores for this experimental live model; they are not guaranteed confidence or proof of correct real-world activity.')
+                live_row = extract_window_features(sensor_data['channels'])
+                live_model = live_bundle['model']
+                live_pred = int(live_model.predict(live_row)[0])
+                live_label = live_bundle['activity_names'][live_pred]
+
+                st.success('Predicted activity: ' + live_label.replace('_', ' ').title())
+                st.caption(
+                    f"Captured {sensor_data.get('sample_count', '?')} browser motion "
+                    'events and resampled them to 128 points at 50 Hz.'
+                )
+
+                if hasattr(live_model, 'predict_proba'):
+                    probabilities = live_model.predict_proba(live_row)[0]
+                    probability_cols = st.columns(3)
+                    for j, (class_id, probability) in enumerate(zip(live_model.classes_, probabilities)):
+                        class_name = live_bundle['activity_names'][int(class_id)]
+                        probability_cols[j % 3].metric(
+                            class_name.replace('_', ' ').title(),
+                            f'{probability:.1%}'
+                        )
+
+                st.caption(
+                    'Probabilities are model scores for this experimental live model; '
+                    'they are not guaranteed confidence or proof of correct real-world activity.'
+                )
             except Exception as exc:
                 st.error(f'Could not process this sensor window: {exc}')
-        st.markdown('#### Live model dataset benchmark')
-        live_metrics=live_bundle.get('metrics',{})
+
+        st.markdown('#### Selected model dataset benchmark')
+        live_metrics = live_bundle.get('metrics', {})
         if live_metrics:
-            mcols=st.columns(3)
-            mcols[0].metric('Held-out accuracy',f"{live_metrics.get('test_accuracy',0):.2%}")
-            mcols[1].metric('Held-out macro F1',f"{live_metrics.get('test_f1_macro',0):.2%}")
-            mcols[2].metric('Input features',str(live_metrics.get('n_features','—')))
-        st.caption('Benchmark scores are measured on UCI-HAR raw windows. They do not guarantee the same accuracy on a different phone or carrying position.')
+            mcols = st.columns(4)
+            mcols[0].metric('Held-out accuracy', f"{live_metrics.get('test_accuracy', 0):.2%}")
+            mcols[1].metric('Macro precision', f"{live_metrics.get('test_precision_macro', 0):.2%}")
+            mcols[2].metric('Macro recall', f"{live_metrics.get('test_recall_macro', 0):.2%}")
+            mcols[3].metric('Macro F1', f"{live_metrics.get('test_f1_macro', 0):.2%}")
+
+        if use_motionsense:
+            st.caption(
+                'These benchmark scores come from a subject-wise held-out split of '
+                'the MotionSense dataset. MotionSense was recorded with an iPhone '
+                'in a front pocket; the scores do not measure hand-held iPhone accuracy.'
+            )
+        else:
+            st.caption(
+                'These benchmark scores are measured on UCI-HAR raw windows. '
+                'They do not guarantee the same accuracy on a different phone or carrying position.'
+            )
 
 with pages[3]:
     st.subheader('Classifier comparison')
