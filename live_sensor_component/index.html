@@ -13,9 +13,9 @@
 </head>
 <body>
 <div class="wrap">
-  <button id="start">Allow motion access & capture 2.56 seconds</button>
-  <div id="status">Hold your iPhone upright in portrait orientation. Keep the same grip throughout each capture.</div>
-  <div class="muted">Live Mode records one 128-sample motion window at 50 Hz. Sensor permission requires HTTPS. For consistent comparisons, use the same hand and grip for every activity.</div>
+  <button id="start">Allow motion access · 8-second countdown · 2.56-second capture</button>
+  <div id="status">After allowing motion access, you have 8 seconds to place your iPhone in your pocket. Recording then lasts 2.56 seconds.</div>
+  <div class="muted">Live Mode waits 8 seconds before recording one 128-sample motion window at 50 Hz. Sensor permission requires HTTPS. Keep the phone in the same pocket and orientation for every activity.</div>
 </div>
 <script>
 (function(){
@@ -118,10 +118,17 @@
     button.disabled=true;
     try{
       await permission();
+
+      // Give the user time to place the phone in the pocket before sampling.
+      for(let remaining=8; remaining>0; remaining--){
+        status.textContent='Get ready: capture starts in '+remaining+' seconds. Place your phone in your pocket now.';
+        await new Promise(resolve=>setTimeout(resolve,1000));
+      }
+
       const samples=[];
       let started=null,done=false,timer=null;
 
-      status.textContent='Collecting readings. Keep the phone in portrait orientation and maintain a steady grip.';
+      status.textContent='Recording for 2.56 seconds. Keep the phone in the same position while walking.';
       const handler=(e)=>{
         if(done) return;
         const a=e.accelerationIncludingGravity;
