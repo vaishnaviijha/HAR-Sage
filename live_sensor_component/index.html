@@ -14,92 +14,221 @@
 <body>
 <div class="wrap">
   <button id="start">Allow motion access & capture 2.56 seconds</button>
-  <div id="status">Place your phone securely in a trouser pocket or hold it consistently. Do not run or move unsafely.</div>
-  <div class="muted">Live Mode samples your phone's motion sensors for one short window. Sensor access generally requires HTTPS (or localhost) and your permission.</div>
+  <div id="status">Hold your iPhone upright in portrait orientation. Keep the same grip throughout each capture.</div>
+  <div class="muted">Live Mode records one 128-sample motion window at 50 Hz. Sensor permission requires HTTPS. For consistent comparisons, use the same hand and grip for every activity.</div>
 </div>
 <script>
 (function(){
- const button=document.getElementById('start'), status=document.getElementById('status');
- const N=128, DURATION=2560, G=9.80665;
- function send(value){
-   window.parent.postMessage({isStreamlitMessage:true,type:'streamlit:setComponentValue',value:value},'*');
- }
- function interp(samples,t,key){
-   if(t<=samples[0].t)return samples[0][key];
-   if(t>=samples[samples.length-1].t)return samples[samples.length-1][key];
-   let lo=0,hi=samples.length-1;
-   while(hi-lo>1){const m=(lo+hi)>>1;if(samples[m].t<t)lo=m;else hi=m;}
-   const a=samples[lo],b=samples[hi],f=(t-a.t)/(b.t-a.t);
-   return a[key]+(b[key]-a[key])*f;
- }
- async function permission(){
-   if(!window.isSecureContext) throw new Error('This page is not a secure context. Open it over HTTPS, or test on the same device using localhost. A phone accessing a laptop IP over HTTP usually cannot access motion sensors.');
-   if(typeof DeviceMotionEvent==='undefined') throw new Error('DeviceMotion is not supported by this browser. Try Chrome on Android or Safari on iPhone.');
-   if(typeof DeviceMotionEvent.requestPermission==='function'){
-     const result=await DeviceMotionEvent.requestPermission();
-     if(result!=='granted')throw new Error('Motion sensor permission was not granted.');
-   }
- }
- button.addEventListener('click',async()=>{
-   button.disabled=true;
-   try{
-     await permission();
-     const samples=[];let started=0,done=false;
-     status.textContent='Collecting motion readings… keep the phone position steady.';
-     const handler=(e)=>{
-       if(done)return;
-       const now=performance.now(); if(!started)started=now;
-       const a=e.accelerationIncludingGravity;
-       const r=e.rotationRate;
-       if(!a||a.x==null||a.y==null||a.z==null||!r){return;}
-       samples.push({t:now-started,x:a.x/G,y:a.y/G,z:a.z/G,
-         gx:(r.beta||0)*Math.PI/180,gy:(r.gamma||0)*Math.PI/180,gz:(r.alpha||0)*Math.PI/180});
-       if(now-started>=DURATION){
-         done=true;window.removeEventListener('devicemotion',handler);
-         if(samples.length<35){status.textContent='Not enough sensor events were received. Try again while keeping the page open.';button.disabled=false;return;}
-         const channels={total_acc_x:[],total_acc_y:[],total_acc_z:[],body_acc_x:[],body_acc_y:[],body_acc_z:[],body_gyro_x:[],body_gyro_y:[],body_gyro_z:[]};
-         const raw=[];
-         for(let i=0;i<N;i++){
-           const t=i*(DURATION/(N-1));
-           raw.push({x:interp(samples,t,'x'),y:interp(samples,t,'y'),z:interp(samples,t,'z'),gx:interp(samples,t,'gx'),gy:interp(samples,t,'gy'),gz:interp(samples,t,'gz')});
-         }
-         // Approximate the UCI-HAR gravity separation with a 0.3 Hz low-pass filter.
-         const dt=1/50,rc=1/(2*Math.PI*0.3),alpha=dt/(rc+dt);let grav=[raw[0].x,raw[0].y,raw[0].z];
-         raw.forEach(v=>{
-           const total=[v.x,v.y,v.z];
-           for(let axis=0;axis<3;axis++)grav[axis]=alpha*total[axis]+(1-alpha)*grav[axis];
-           ['x','y','z'].forEach((axis,j)=>{
-             channels['total_acc_'+axis].push(total[j]);
-             channels['body_acc_'+axis].push(total[j]-grav[j]);
-           });
-           channels.body_gyro_x.push(v.gx);channels.body_gyro_y.push(v.gy);channels.body_gyro_z.push(v.gz);
-         });
-         status.textContent='Capture complete. Sending 128 readings per channel to HAR-Sage…';
-         send({status:'complete',channels:channels,sample_count:samples.length,window_samples:N,sampling_rate_hz:50,
-           note:'Phone browser sensor capture; axes and placement may differ from the original dataset.'});
-         button.disabled=false;
-       }
-     };
-     window.addEventListener('devicemotion',handler);
-     setTimeout(()=>{
-       if(!done){done=true;window.removeEventListener('devicemotion',handler);status.textContent='Capture timed out. Check browser sensor permission and try again.';button.disabled=false;}
-     },DURATION+3500);
-   }catch(err){status.textContent=err.message||String(err);button.disabled=false;}
- });
-// Tell Streamlit that the component frontend is ready.
-window.parent.postMessage({
-    isStreamlitMessage: true,
-    type: 'streamlit:componentReady',
-    apiVersion: 1
-}, '*');
+  const button=document.getElementById('start');
+  const status=document.getElementById('status');
+  const N=128, SAMPLE_MS=20, DURATION=(N-1)*SAMPLE_MS, G=9.80665;
 
-// Set the component's initial height.
-window.parent.postMessage({
-    isStreamlitMessage: true,
-    type: 'streamlit:setFrameHeight',
-    height: 190
-}, '*');
+  function send(value){
+    window.parent.postMessage({
+      isStreamlitMessage:true,
+      type:'streamlit:setComponentValue',
+      value:value
+    },'*');
+  }
 
+  async function permission(){
+    if(!window.isSecureContext){
+      throw new Error('Motion sensors require HTTPS. Open the deployed HAR-Sage app or use localhost.');
+    }
+    if(typeof DeviceMotionEvent==='undefined'){
+      throw new Error('DeviceMotion is not supported by this browser. Try Safari on your iPhone.');
+    }
+    if(typeof DeviceMotionEvent.requestPermission==='function'){
+      const result=await DeviceMotionEvent.requestPermission();
+      if(result!=='granted') throw new Error('Motion sensor permission was not granted.');
+    }
+  }
+
+  function interpolate(samples,t,key){
+    if(t<=samples[0].t) return samples[0][key];
+    if(t>=samples[samples.length-1].t) return samples[samples.length-1][key];
+    let lo=0,hi=samples.length-1;
+    while(hi-lo>1){
+      const mid=(lo+hi)>>1;
+      if(samples[mid].t<t) lo=mid; else hi=mid;
+    }
+    const a=samples[lo],b=samples[hi],f=(t-a.t)/(b.t-a.t);
+    return a[key]+(b[key]-a[key])*f;
+  }
+
+  function median3(x){
+    const out=x.slice();
+    for(let i=1;i<x.length-1;i++){
+      const v=[x[i-1],x[i],x[i+1]].sort((a,b)=>a-b);
+      out[i]=v[1];
+    }
+    return out;
+  }
+
+  // Third-order Butterworth coefficients for fs=50 Hz.
+  const FILTERS={
+    noise:{
+      b:[0.5276243825019431,1.582873147505829,1.582873147505829,0.5276243825019431],
+      a:[1,1.760041880343169,1.182893262037831,0.2780599176345464],
+      zi:[0.4723756174980567,0.6495443503353957,0.2495644648673968]
+    },
+    gravity:{
+      b:[6.451849129090929e-6,1.935554738727279e-5,1.935554738727279e-5,6.451849129090929e-6],
+      a:[1,-2.924606235450697,2.852027818593894,-0.9273699683501638],
+      zi:[0.9999935481508769,-1.924632042847225,0.9273764201992986]
+    }
+  };
+
+  function filterForward(x,c){
+    const y=[];
+    let z=c.zi.map(v=>v*x[0]);
+    for(let i=0;i<x.length;i++){
+      const input=x[i];
+      const output=c.b[0]*input+z[0];
+      const next=[];
+      for(let j=0;j<z.length-1;j++){
+        next[j]=c.b[j+1]*input-c.a[j+1]*output+z[j+1];
+      }
+      next[z.length-1]=c.b[z.length]*input-c.a[z.length]*output;
+      z=next;
+      y.push(output);
+    }
+    return y;
+  }
+
+  // Forward-backward filtering with odd-reflection padding, matching the
+  // zero-phase filtering approach used by scipy.signal.filtfilt.
+  function filtfilt(x,c){
+    const pad=12;
+    if(x.length<=pad+1) throw new Error('The captured window is too short to filter.');
+    const left=[],right=[];
+    for(let i=pad;i>0;i--) left.push(2*x[0]-x[i]);
+    for(let i=x.length-2;i>=x.length-1-pad;i--) right.push(2*x[x.length-1]-x[i]);
+    const extended=left.concat(x,right);
+    const forward=filterForward(extended,c);
+    const backward=filterForward(forward.slice().reverse(),c).reverse();
+    return backward.slice(pad,pad+x.length);
+  }
+
+  function processAxis(values){
+    return filtfilt(median3(values),FILTERS.noise);
+  }
+
+  button.addEventListener('click',async()=>{
+    button.disabled=true;
+    try{
+      await permission();
+      const samples=[];
+      let started=null,done=false,timer=null;
+
+      status.textContent='Collecting readings. Keep the phone in portrait orientation and maintain a steady grip.';
+      const handler=(e)=>{
+        if(done) return;
+        const a=e.accelerationIncludingGravity;
+        const r=e.rotationRate;
+        if(!a||!r) return;
+
+        const ax=a.x,ay=a.y,az=a.z;
+        const alpha=r.alpha,beta=r.beta,gamma=r.gamma;
+        if(![ax,ay,az,alpha,beta,gamma].every(Number.isFinite)) return;
+
+        const now=performance.now();
+        if(started===null) started=now;
+        samples.push({
+          t:now-started,
+          x:ax/G,y:ay/G,z:az/G,
+          gx:beta*Math.PI/180,
+          gy:gamma*Math.PI/180,
+          gz:alpha*Math.PI/180
+        });
+
+        if(now-started>=DURATION){
+          done=true;
+          window.removeEventListener('devicemotion',handler);
+          if(timer) clearTimeout(timer);
+
+          if(samples.length<70 || samples[samples.length-1].t<DURATION-80){
+            status.textContent='Too few readings or the capture was incomplete. Keep Safari open and try again.';
+            button.disabled=false;
+            return;
+          }
+
+          try{
+            const keys=['x','y','z','gx','gy','gz'];
+            const resampled={};
+            for(const key of keys){
+              resampled[key]=Array.from({length:N},(_,i)=>
+                interpolate(samples,i*SAMPLE_MS,key)
+              );
+            }
+
+            const total={};
+            for(const axis of ['x','y','z']){
+              total[axis]=processAxis(resampled[axis]);
+            }
+
+            const gravity={};
+            const body={};
+            for(const axis of ['x','y','z']){
+              gravity[axis]=filtfilt(total[axis],FILTERS.gravity);
+              body[axis]=total[axis].map((v,i)=>v-gravity[axis][i]);
+            }
+
+            const gyro={};
+            for(const axis of ['x','y','z']){
+              gyro[axis]=processAxis(resampled['g'+axis]);
+            }
+
+            const channels={
+              total_acc_x:total.x,total_acc_y:total.y,total_acc_z:total.z,
+              body_acc_x:body.x,body_acc_y:body.y,body_acc_z:body.z,
+              body_gyro_x:gyro.x,body_gyro_y:gyro.y,body_gyro_z:gyro.z
+            };
+
+            status.textContent='Capture complete. Sending filtered 128-reading window to HAR-Sage…';
+            send({
+              status:'complete',
+              channels:channels,
+              sample_count:samples.length,
+              window_samples:N,
+              sampling_rate_hz:50,
+              phone_orientation:'portrait',
+              sensor_source:'iPhone DeviceMotion',
+              note:'Filtered browser sensor window. Device axes and hand-held placement are not identical to UCI-HAR waist-mounted recordings.'
+            });
+          }catch(processError){
+            status.textContent='Processing error: '+(processError.message||String(processError));
+          }
+          button.disabled=false;
+        }
+      };
+
+      window.addEventListener('devicemotion',handler);
+      timer=setTimeout(()=>{
+        if(!done){
+          done=true;
+          window.removeEventListener('devicemotion',handler);
+          status.textContent='Capture timed out. Check motion permission and try again.';
+          button.disabled=false;
+        }
+      },DURATION+5000);
+
+    }catch(err){
+      status.textContent=err.message||String(err);
+      button.disabled=false;
+    }
+  });
+
+  window.parent.postMessage({
+    isStreamlitMessage:true,
+    type:'streamlit:componentReady',
+    apiVersion:1
+  },'*');
+  window.parent.postMessage({
+    isStreamlitMessage:true,
+    type:'streamlit:setFrameHeight',
+    height:190
+  },'*');
 })();
 </script>
 </body>
