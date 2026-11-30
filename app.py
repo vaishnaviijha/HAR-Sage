@@ -41,7 +41,7 @@ def ready():
         return False
     return True
 
-pages=st.tabs(['🏠 Overview','🔮 Predict Activity','📱 Live Sensor Mode','⚖️ Compare Models','📊 Evaluation','🗂️ Dataset Explorer','🧠 ML Explainer'])
+pages=st.tabs(['🏠 Overview','🔮 Predict Activity','📱 Live Sensor Mode','⚖️ Compare Models','📊 Evaluation','🗂️ Dataset Explorer','🧠 ML Explainer','🚨 Alert Prototype'])
 with pages[0]:
     st.subheader('Project overview')
     st.write('HAR-Sage is a supervised multi-class classification project. It predicts one of six activities from 561 pre-computed features in the UCI Human Activity Recognition Using Smartphones dataset.')
@@ -241,6 +241,55 @@ with pages[6]:
     with st.expander('Why macro F1?'): st.write('Macro F1 calculates F1 separately for each activity and averages the six scores equally. It prevents frequent classes from completely dominating the overall score.')
     with st.expander('What is PCA?'): st.write('Principal Component Analysis transforms correlated features into fewer orthogonal components that retain as much variance as possible. It is an optional syllabus extension, not required for the primary Random Forest model.')
 
+
+
+with pages[7]:
+    st.subheader('Caregiver Alert Prototype')
+    st.warning('Demonstration only — this is not a medical alert system. It does not monitor continuously, detect falls, or guarantee safety.')
+    st.write('Live Sensor Mode captures one 2.56-second window at a time. Use these sample sequences to demonstrate how repeated predictions could trigger caregiver alerts.')
+    caregiver = st.text_input('Caregiver contact (email, Telegram username/chat ID or phone number)', placeholder='Enter caregiver contact')
+    channel = st.selectbox('Preferred alert channel', ['Email', 'Telegram', 'SMS'])
+    laying_limit = st.number_input('Alert after this many consecutive LAYING predictions', min_value=2, max_value=20, value=4, step=1)
+    inactivity_minutes = st.number_input('Alert after this much time without detected movement (minutes)', min_value=5, max_value=240, value=30, step=5)
+    st.markdown('#### Simulate a sequence of sensor windows')
+    scenario = st.selectbox('Choose a demonstration sequence', ['Normal daytime activity', 'Repeated LAYING predictions', 'Prolonged inactivity', 'Mixed predictions (no alert)'])
+    demo_sequences = {
+        'Normal daytime activity': [('WALKING', 0), ('WALKING', 3), ('STANDING', 6), ('SITTING', 9), ('WALKING', 12), ('STANDING', 15)],
+        'Repeated LAYING predictions': [('SITTING', 0), ('LAYING', 3), ('LAYING', 6), ('LAYING', 9), ('LAYING', 12)],
+        'Prolonged inactivity': [('WALKING', 0), ('SITTING', 10), ('SITTING', 20), ('SITTING', 35), ('SITTING', 45)],
+        'Mixed predictions (no alert)': [('SITTING', 0), ('LAYING', 3), ('STANDING', 6), ('SITTING', 9), ('WALKING', 12)]
+    }
+    if st.button('Run alert simulation', type='primary'):
+        sequence = demo_sequences[scenario]
+        consecutive_laying = 0
+        laying_triggered = False
+        last_movement = None
+        inactivity_triggered = False
+        events = []
+        for activity, elapsed in sequence:
+            consecutive_laying = consecutive_laying + 1 if activity == 'LAYING' else 0
+            if consecutive_laying >= laying_limit and not laying_triggered:
+                laying_triggered = True
+                events.append(f'Consecutive LAYING rule triggered at minute {elapsed}.')
+            # For this prototype, WALKING is the only class counted as movement.
+            if activity == 'WALKING':
+                last_movement = elapsed
+            if last_movement is not None and elapsed - last_movement >= inactivity_minutes and not inactivity_triggered:
+                inactivity_triggered = True
+                events.append(f'No-WALKING rule triggered after {elapsed - last_movement} minutes.')
+        st.markdown('**Simulated prediction sequence**')
+        st.dataframe(pd.DataFrame(sequence, columns=['Predicted activity', 'Minutes from start']), use_container_width=True, hide_index=True)
+        if events:
+            st.error('Alert condition detected')
+            for event in events:
+                st.write('• ' + event)
+            if caregiver.strip():
+                st.info(f'Demo alert prepared for {caregiver.strip()} via {channel}. No message was sent; a messaging provider and credentials must be configured for delivery.')
+            else:
+                st.info('Enter a caregiver contact to preview the alert recipient.')
+        else:
+            st.success('No alert condition was triggered by this sequence.')
+    st.caption('Prototype limitation: inactivity is calculated from simulated timestamps and WALKING predictions only. A real deployment needs repeated timestamped captures, robust motion detection, background execution, and a configured email/Telegram/SMS provider. A LAYING prediction alone does not establish an emergency.')
 
 st.divider()
 st.caption('HAR-Sage · Academic demonstration · Dataset Mode uses UCI-HAR features; Live Sensor Mode is an experimental phone-browser demonstration.')
