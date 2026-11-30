@@ -145,8 +145,13 @@ with pages[2]:
             try:
                 live_row = extract_window_features(sensor_data['channels'])
                 live_model = live_bundle['model']
-                live_pred = int(live_model.predict(live_row)[0])
-                live_label = live_bundle['activity_names'][live_pred]
+                live_pred = live_model.predict(live_row)[0]
+
+                # UCI-HAR model labels are integer class IDs; MotionSense labels are strings.
+                if isinstance(live_pred, (int, np.integer)):
+                    live_label = live_bundle['activity_names'][int(live_pred)]
+                else:
+                    live_label = str(live_pred)
 
                 st.success('Predicted activity: ' + live_label.replace('_', ' ').title())
                 st.caption(
@@ -158,7 +163,10 @@ with pages[2]:
                     probabilities = live_model.predict_proba(live_row)[0]
                     probability_cols = st.columns(3)
                     for j, (class_id, probability) in enumerate(zip(live_model.classes_, probabilities)):
-                        class_name = live_bundle['activity_names'][int(class_id)]
+                        if isinstance(class_id, (int, np.integer)):
+                            class_name = live_bundle['activity_names'][int(class_id)]
+                        else:
+                            class_name = str(class_id)
                         probability_cols[j % 3].metric(
                             class_name.replace('_', ' ').title(),
                             f'{probability:.1%}'
